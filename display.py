@@ -171,6 +171,133 @@ class Display:
 
         self.energy_sprite = energy_image
 
+    def _menu_canvas(self):
+        """게임 HUD와 독립적인 메뉴 화면 버퍼 생성."""
+        self.image = Image.new("RGB", (self.WIDTH, self.HEIGHT), (3, 7, 17))
+        self.draw = ImageDraw.Draw(self.image)
+        for i in range(48):
+            x = (i * 71 + 13) % self.WIDTH
+            y = (i * 43 + 7) % self.HEIGHT
+            self.draw.point((x, y), fill=(90, 120, 150))
+
+    def _menu_text(self, y, text, size=12, color=None):
+        """텍스트의 실제 경계 상자를 기준으로 중앙 정렬."""
+        font = ImageFont.load_default(size=size)
+        bbox = self.draw.textbbox((0, 0), text, font=font)
+        x = (self.WIDTH - (bbox[2] - bbox[0])) // 2 - bbox[0]
+        self.draw.text((x, y - bbox[1]), text, font=font,
+                       fill=self.WHITE if color is None else color)
+
+    def draw_main_menu(self, options, selected):
+        """메인 메뉴 및 현재 선택 항목 출력."""
+        self._menu_canvas()
+        self._menu_text(10, "STAR", 27, self.CYAN)
+        self._menu_text(39, "SURVIVOR", 27, self.CYAN)
+        self.draw_spaceship(120, 83)
+        for i, option in enumerate(options):
+            y = 101 + i * 27
+            if i == selected:
+                self.draw.rounded_rectangle((35, y, 205, y + 23),
+                    radius=4, fill=(15, 45, 65), outline=self.CYAN)
+                self.draw.polygon([(22, y+6), (30, y+12), (22, y+18)],
+                                  fill=self.CYAN)
+            self._menu_text(y + 6, option, 14,
+                            self.CYAN if i == selected else self.WHITE)
+        self.draw.line((12, 215, 228, 215), fill=(70, 100, 130))
+        self._menu_text(224, "UP/DOWN: MOVE   A: SELECT", 11)
+        self.disp.image(self.image)
+
+    def draw_help_screen(self):
+        """조작 방법 및 주요 게임 규칙 출력."""
+        self._menu_canvas()
+
+        # 한글 폰트 로딩
+        font_dir = "/usr/share/fonts/truetype/nanum"
+
+        if not hasattr(self, "help_font"):
+            self.help_font = ImageFont.truetype(
+                f"{font_dir}/NanumGothic.ttf", 12
+            )
+            self.help_bold_font = ImageFont.truetype(
+                f"{font_dir}/NanumGothicBold.ttf", 13
+            )
+
+        # 제목
+        self._menu_text(10, "HOW TO PLAY", 22, self.CYAN)
+        self.draw.line((12, 36, 228, 36), fill=self.CYAN)
+
+        # 조작 방법
+        self.draw.text(
+            (12, 43), "조작 방법",
+            font=self.help_bold_font, fill=self.CYAN
+        )
+
+        controls = [
+            "조이스틱 : 우주선 이동",
+            "A 버튼 : 보호막 (5초 / 쿨타임 30초)",
+            "B 버튼 : 일시정지 / 재개",
+        ]
+
+        for i, text in enumerate(controls):
+            self.draw.text(
+                (12, 60 + i * 16), text,
+                font=self.help_font, fill=self.WHITE
+            )
+
+        # 게임 방법
+        self.draw.text(
+            (12, 112), "게임 방법",
+            font=self.help_bold_font, fill=self.CYAN
+        )
+
+        rules = [
+            ("소행성 회피 / 20초마다 레벨 상승", self.WHITE),
+            ("에너지 구슬 : 점수 +100", self.CYAN),
+            ("하트 : 체력 1칸 회복", self.RED),
+            ("무기 아이템 : 무기 강화", (210, 170, 255)),
+            ("5레벨마다 보스전 (자동 발사)", self.YELLOW),
+        ]
+
+        for i, (text, color) in enumerate(rules):
+            self.draw.text(
+                (12, 129 + i * 16), text,
+                font=self.help_font, fill=color
+            )
+
+        # 메인 메뉴 복귀 안내
+        self.draw.line(
+            (12, 214, 228, 214), fill=(70, 100, 130)
+        )
+
+        text = "B 버튼 : 메인 메뉴 복귀"
+        bbox = self.draw.textbbox(
+            (0, 0), text, font=self.help_bold_font
+        )
+
+        x = (self.WIDTH - (bbox[2] - bbox[0])) // 2
+
+        self.draw.text(
+            (x - bbox[0], 223 - bbox[1]), text,
+            font=self.help_bold_font, fill=self.YELLOW
+        )
+
+        self.disp.image(self.image)
+
+    def draw_record_screen(self, score, level, achieved_at):
+        """저장된 최고 기록 출력."""
+        self._menu_canvas()
+        self._menu_text(15, "HIGH SCORE", 25, self.YELLOW)
+        self.draw.line((12, 48, 228, 48), fill=self.CYAN)
+        self._menu_text(65, "BEST SCORE", 13)
+        self._menu_text(87, f"{score:04d}", 34, self.YELLOW)
+        self._menu_text(137, f"LEVEL {level}" if achieved_at else "LEVEL --",
+                        17, self.CYAN)
+        self._menu_text(168, "ACHIEVED AT", 12)
+        self._menu_text(187, achieved_at or "NO RECORD YET", 12)
+        self.draw.line((12, 211, 228, 211), fill=(70, 100, 130))
+        self._menu_text(224, "PRESS B TO RETURN", 12, self.YELLOW)
+        self.disp.image(self.image)
+
     def _show_region(self, box):
         """지정한 영역만 LCD에 전송"""
 
@@ -1290,8 +1417,12 @@ class Display:
 
         # 재시작 안내
         centered_text(
-            210, "PRESS A TO RESTART",
-            self.font, self.WHITE
+            204, "A: RESTART",
+            self.hud_font, self.WHITE
+        )
+        centered_text(
+            222, "B: MAIN MENU",
+            self.hud_font, self.CYAN
         )
 
         self.disp.image(self.image)

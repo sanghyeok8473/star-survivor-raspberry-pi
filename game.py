@@ -124,7 +124,7 @@ class Game:
         self.level_up_visible = False
 
         self.paused = False
-        self.pause_button_was_pressed = False
+        self.pause_button_was_pressed = self.controls.is_pause_pressed()
 
         self.skill_timer = 0.0
         self.skill_cooldown_timer = 0.0
@@ -153,7 +153,7 @@ class Game:
             self.player.weapon_level
         )
 
-        print("게임 재시작!")
+        print("게임 시작!")
 
     def advance_level(self, regions):
         """다음 레벨 진입 및 레벨별 이벤트 처리"""
@@ -324,57 +324,77 @@ class Game:
         # 다음 일반 레벨 진입
         self.advance_level(regions)
 
+    def show_main_menu(self):
+        """메인 메뉴 선택 및 하위 화면 관리. 시작이면 True 반환."""
+        options = ("START GAME", "HOW TO PLAY", "HIGH SCORE", "EXIT")
+        selected = 0
+        screen = "menu"
+        _, previous_dy = self.controls.get_direction()
+        previous_a = self.controls.is_start_pressed()
+        previous_b = self.controls.is_pause_pressed()
+        self.display.draw_main_menu(options, selected)
+
+        while self.running:
+            _, dy = self.controls.get_direction()
+            a = self.controls.is_start_pressed()
+            b = self.controls.is_pause_pressed()
+            a_edge = a and not previous_a
+            b_edge = b and not previous_b
+            if screen == "menu":
+                if dy != 0 and previous_dy == 0:
+                    selected = (selected + dy) % len(options)
+                    self.display.draw_main_menu(options, selected)
+                if a_edge and not b:
+                    if selected == 0:
+                        return True
+                    elif selected == 1:
+                        screen = "help"
+                        self.display.draw_help_screen()
+                    elif selected == 2:
+                        screen = "record"
+                        self.display.draw_record_screen(
+                            self.high_score.score, self.high_score.level,
+                            self.high_score.achieved_at
+                        )
+                    else:
+                        return False
+            elif b_edge:
+                screen = "menu"
+                self.display.draw_main_menu(options, selected)
+
+            previous_dy, previous_a, previous_b = dy, a, b
+            time.sleep(0.05)
+        return False
+
     def run(self):
         self.running = True
-        self.started = False
-
         print("STAR SURVIVOR 시작!")
 
-        self.display.initialize_game_screen(
-            int(self.player.x),
-            int(self.player.y),
-            self.stars,
-            self.score,
-            self.lives,
-            level=self.level
-        )
-
-        previous_time = time.monotonic()
-
         try:
+            if not self.show_main_menu():
+                return
+            self.reset_game()
+            previous_time = time.monotonic()
+
             while self.running:
                 current_time = time.monotonic()
 
-                # GAME OVER 상태에서는 게임 진행 중지
+                # GAME OVER: A 재시작, B 메인 메뉴 복귀
                 if self.game_over:
-                    pressed = self.controls.is_start_pressed()
-
-                    # 버튼을 한 번 놓은 뒤 다시 눌러야 재시작
-                    if not pressed:
+                    a = self.controls.is_start_pressed()
+                    b = self.controls.is_pause_pressed()
+                    # 두 버튼을 모두 놓은 뒤 새 입력 허용
+                    if not a and not b:
                         self.restart_button_released = True
-
                     elif self.restart_button_released:
-                        self.reset_game()
-                        previous_time = time.monotonic()
-
-                    time.sleep(0.05)
-                    continue
-
-                # A 버튼을 누르기 전까지 대기
-                if not self.started:
-                    if self.controls.is_start_pressed():
-                        self.started = True
-                        self.skill_button_was_pressed = True
-                        previous_time = current_time
-
-                        self.display.clear_start_message()
-
-                        self.display.update_weapon_level(
-                            self.player.weapon_level
-                        )
-
-                        print("게임 시작!")
-
+                        if b:
+                            if not self.show_main_menu():
+                                break
+                            self.reset_game()
+                            previous_time = time.monotonic()
+                        elif a:
+                            self.reset_game()
+                            previous_time = time.monotonic()
                     time.sleep(0.05)
                     continue
 
