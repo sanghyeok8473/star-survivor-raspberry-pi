@@ -3,8 +3,9 @@ import board
 import digitalio
 import adafruit_rgb_display.st7789
 import math
+from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageEnhance
 
 
 class Display:
@@ -57,7 +58,118 @@ class Display:
         self.skill_cooldown_remaining = 0.0
         self.skill_font = ImageFont.load_default(size=15)
         self.level_up_font = ImageFont.load_default(size=16)
-        self.shield_color = (80, 255, 160)
+        # 보호막 색상
+        self.shield_color = (100, 230, 80)
+
+        # 스프라이트 파일 경로
+        sprite_dir = Path(__file__).resolve().parent / "sprites"
+
+        # 우주선 이미지 로딩 및 크기 조절
+        self.spaceship_blue = Image.open(
+            sprite_dir / "spaceship_blue.png"
+        ).convert("RGBA").resize(
+            (24, 24), Image.Resampling.LANCZOS
+        )
+
+        self.spaceship_green = Image.open(
+            sprite_dir / "spaceship_green.png"
+        ).convert("RGBA").resize(
+            (24, 24), Image.Resampling.LANCZOS
+        )
+
+        # 일반 소행성 이미지 로딩
+        asteroid_image = Image.open(
+            sprite_dir / "asteroid.png"
+        ).convert("RGBA")
+
+        # 반지름별 소행성 이미지 캐싱
+        self.asteroid_sprites = {}
+
+        for radius in range(6, 11):
+            size = radius * 2 + 1
+
+            self.asteroid_sprites[radius] = asteroid_image.resize(
+                (size, size),
+                Image.Resampling.LANCZOS
+            )
+
+        # 대형 소행성 보스 이미지 로딩
+        self.boss_sprite = Image.open(
+            sprite_dir / "boss.png"
+        ).convert("RGBA").resize(
+            (180, 50),
+            Image.Resampling.LANCZOS
+        )
+
+        # 남은 체력 하트 이미지 로딩
+        heart_full = Image.open(
+            sprite_dir / "heart_full.png"
+        ).convert("RGBA")
+
+        # 투명 여백 제거 및 크기 조절
+        self.heart_full = heart_full.crop(
+            heart_full.getbbox()
+        ).resize(
+            (16, 15),
+            Image.Resampling.LANCZOS
+        )
+
+        # 잃어버린 체력 하트 이미지 로딩
+        heart_empty = Image.open(
+            sprite_dir / "heart_empty.png"
+        ).convert("RGBA")
+
+        # 투명 여백 제거 및 크기 조절
+        self.heart_empty = heart_empty.crop(
+            heart_empty.getbbox()
+        ).resize(
+            (16, 15),
+            Image.Resampling.LANCZOS
+        )
+
+        # 무적 스킬 방패 이미지
+        shield_image = Image.open(
+            sprite_dir / "shield.png"
+        ).convert("RGBA")
+
+        shield_image = shield_image.crop(shield_image.getbbox())
+        shield_image.thumbnail((24, 26), Image.Resampling.LANCZOS)
+
+        # 사용 가능한 상태
+        self.shield_ready = shield_image
+
+        # 쿨타임 상태: 동일한 이미지의 밝기만 감소
+        self.shield_cooldown = ImageEnhance.Brightness(
+            self.shield_ready
+        ).enhance(0.35)
+
+        # 무기 강화 아이템 이미지
+        weapon_image = Image.open(
+            sprite_dir / "weapon.png"
+        ).convert("RGBA")
+
+        weapon_image = weapon_image.crop(weapon_image.getbbox())
+
+        weapon_image.thumbnail(
+            (14, 14),
+            Image.Resampling.LANCZOS
+        )
+
+        self.weapon_sprite = weapon_image
+
+        # 에너지 구슬 이미지
+        energy_image = Image.open(
+            sprite_dir / "energy_orb.png"
+        ).convert("RGBA")
+
+        energy_image = energy_image.crop(energy_image.getbbox())
+
+        energy_image.thumbnail(
+            (15, 15),
+            Image.Resampling.LANCZOS
+        )
+
+        self.energy_sprite = energy_image
 
     def _show_region(self, box):
         """지정한 영역만 LCD에 전송"""
@@ -189,25 +301,17 @@ class Display:
         self.update_skill_icon(0)
 
     def draw_heart(self, x, y, color):
-        """하트 아이콘 출력"""
+        """체력 하트 이미지 출력"""
 
-        self.draw.ellipse(
-            (x, y, x + 7, y + 7),
-            fill=color
-        )
+        if color == self.RED:
+            sprite = self.heart_full
+        else:
+            sprite = self.heart_empty
 
-        self.draw.ellipse(
-            (x + 6, y, x + 13, y + 7),
-            fill=color
-        )
-
-        self.draw.polygon(
-            [
-                (x, y + 4),
-                (x + 13, y + 4),
-                (x + 6, y + 13)
-            ],
-            fill=color
+        self.draw._image.paste(
+            sprite,
+            (int(x), int(y)),
+            sprite
         )
 
     def update_lives(self, lives):
@@ -382,9 +486,17 @@ class Display:
 
         cooling = self.skill_cooldown_remaining > 0
 
-        outline = (75, 90, 100) if cooling else self.CYAN
-        fill = (18, 25, 32) if cooling else (0, 45, 65)
+        # 스킬 상태에 따른 색상 및 이미지 선택
+        if cooling:
+            outline = (75, 90, 100)
+            fill = (18, 25, 32)
+            sprite = self.shield_cooldown
+        else:
+            outline = self.shield_color
+            fill = (16, 46, 24)
+            sprite = self.shield_ready
 
+        # 원형 배경
         draw.ellipse(
             (cx-radius, cy-radius, cx+radius, cy+radius),
             fill=fill,
@@ -392,47 +504,33 @@ class Display:
             width=2
         )
 
-        shield_color = (45, 65, 75) if cooling else (0, 100, 140)
-        shield_outline = (75, 95, 105) if cooling else self.CYAN
-
-        draw.polygon(
-            [
-                (cx, cy - 12),
-                (cx + 10, cy - 7),
-                (cx + 9, cy + 5),
-                (cx, cy + 13),
-                (cx - 9, cy + 5),
-                (cx - 10, cy - 7)
-            ],
-            fill=shield_color,
-            outline=shield_outline
+        # 방패 이미지 중앙 배치
+        self.image.paste(
+            sprite,
+            (
+                cx - sprite.width // 2,
+                cy - sprite.height // 2
+            ),
+            sprite
         )
 
+        # 쿨타임 숫자 표시
         if cooling:
             text = str(math.ceil(self.skill_cooldown_remaining))
             font = self.skill_font
 
             bbox = draw.textbbox((0, 0), text, font=font)
 
-            x = cx - (bbox[2] - bbox[0]) // 2
+            x = cx - (bbox[2] - bbox[0]) // 2 - bbox[0]
             y = cy - (bbox[3] - bbox[1]) // 2 - bbox[1]
 
             draw.text(
                 (x, y),
                 text,
                 font=font,
-                fill=(230, 230, 230)
-            )
-        else:
-            draw.line(
-                (cx, cy - 7, cx, cy + 7),
                 fill=self.WHITE,
-                width=2
-            )
-            draw.line(
-                (cx - 6, cy, cx + 6, cy),
-                fill=self.WHITE,
-                width=2
+                stroke_width=1,
+                stroke_fill=self.BLACK
             )
 
         self.draw = ImageDraw.Draw(self.image)
@@ -530,30 +628,30 @@ class Display:
     def draw_spaceship(self, x, y, shield_active=False):
         """우주선 및 보호막 출력"""
 
+        x, y = int(x), int(y)
+
+        # 보호막 활성화 상태에 따른 이미지 선택
         if shield_active:
-            # 우주선 주변 원형 보호막
+            sprite = self.spaceship_green
+
+            # 우주선 주변 보호막 테두리
             self.draw.ellipse(
                 (x - 17, y - 19, x + 17, y + 19),
-                fill=(0, 35, 30),
                 outline=self.shield_color,
                 width=2
             )
+        else:
+            sprite = self.spaceship_blue
 
-        ship_color = self.shield_color if shield_active else self.CYAN
+        # 우주선 이미지의 중심 좌표 계산
+        left = x - sprite.width // 2
+        top = y - sprite.height // 2
 
-        self.draw.polygon(
-            [
-                (x, y - 15),
-                (x - 11, y + 12),
-                (x, y + 7),
-                (x + 11, y + 12)
-            ],
-            fill=ship_color
-        )
-
-        self.draw.ellipse(
-            (x - 3, y - 5, x + 3, y + 2),
-            fill=self.WHITE
+        # 투명 배경을 유지하면서 우주선 이미지 합성
+        self.image.paste(
+            sprite,
+            (left, top),
+            sprite
         )
 
     def draw_star(self, x, y, size=2):
@@ -565,58 +663,36 @@ class Display:
         )
 
     def draw_asteroid(self, x, y, radius):
-        """소행성 출력"""
+        """소행성 이미지 출력"""
+
         x, y = int(x), int(y)
 
-        self.draw.ellipse(
-            (x - radius, y - radius, x + radius, y + radius),
-            fill=(120, 115, 110),
-            outline=(190, 180, 165),
-            width=1
-        )
+        # 반지름에 해당하는 캐싱된 이미지 선택
+        sprite = self.asteroid_sprites[radius]
 
-        # 소행성 표면의 작은 크레이터
-        self.draw.ellipse(
-            (x - radius // 2, y - radius // 2,
-            x, y),
-            fill=(75, 70, 68)
+        # 이미지 중심 좌표 계산
+        left = x - sprite.width // 2
+        top = y - sprite.height // 2
+
+        # 소행성 이미지 합성
+        self.image.paste(
+            sprite,
+            (left, top),
+            sprite
         )
 
     def draw_boss(self, boss):
-        """대형 소행성 보스 출력"""
+        """대형 소행성 보스 이미지 출력"""
 
+        # 기존 보스 충돌 영역 좌표
         left, top, right, bottom = boss.get_hitbox()
 
-        # 대형 소행성 본체
-        self.draw.ellipse(
-            (left, top, right, bottom),
-            fill=(120, 115, 110),
-            outline=(190, 180, 165),
-            width=2
+        # 대형 소행성 이미지 합성
+        self.image.paste(
+            self.boss_sprite,
+            (left, top),
+            self.boss_sprite
         )
-
-        # 표면의 크레이터
-        craters = [
-            (58, 94, 10),
-            (100, 88, 7),
-            (145, 105, 11),
-            (182, 94, 8),
-            (86, 111, 5),
-            (126, 88, 4)
-        ]
-
-        for x, y, radius in craters:
-            self.draw.ellipse(
-                (
-                    x - radius,
-                    y - radius // 2,
-                    x + radius,
-                    y + radius // 2
-                ),
-                fill=(70, 65, 62),
-                outline=(150, 140, 130),
-                width=1
-            )
 
     def draw_boss_hp(self, boss):
         """보스 체력 및 HP 게이지 출력"""
@@ -667,32 +743,21 @@ class Display:
         x = int(x)
         y = int(y)
 
-        # 바깥쪽 광채
+        # 외곽 발광 효과
         self.draw.ellipse(
-            (
-                x - radius - 2,
-                y - radius - 2,
-                x + radius + 2,
-                y + radius + 2
-            ),
+            (x - 8, y - 8, x + 8, y + 8),
             fill=(0, 65, 85)
         )
 
-        # 구슬 본체
-        self.draw.ellipse(
-            (
-                x - radius,
-                y - radius,
-                x + radius,
-                y + radius
-            ),
-            fill=(0, 220, 255)
-        )
+        sprite = self.energy_sprite
 
-        # 중앙의 밝은 빛
-        self.draw.ellipse(
-            (x - 2, y - 2, x + 2, y + 2),
-            fill=(220, 255, 255)
+        self.image.paste(
+            sprite,
+            (
+                x - sprite.width // 2,
+                y - sprite.height // 2
+            ),
+            sprite
         )
 
     def draw_heart_item(self, x, y, radius):
@@ -714,17 +779,11 @@ class Display:
             width=1
         )
 
-        # 기존 HUD 하트 그리기 함수 재활용
+        # HUD와 동일한 하트 이미지 출력
         self.draw_heart(
-            x - 7,
+            x - 8,
             y - 7,
             self.RED
-        )
-
-        # 하트의 밝은 반사광
-        self.draw.ellipse(
-            (x - 5, y - 5, x - 3, y - 3),
-            fill=(255, 210, 210)
         )
 
     def draw_weapon_item(self, x, y, radius):
@@ -758,18 +817,16 @@ class Display:
             outline=(210, 170, 255)
         )
 
-        # 노란색 번개 모양
-        self.draw.polygon(
-            [
-                (x + 1, y - 6),
-                (x - 4, y + 1),
-                (x, y + 1),
-                (x - 2, y + 6),
-                (x + 5, y - 2),
-                (x + 1, y - 2),
-                (x + 3, y - 6)
-            ],
-            fill=self.YELLOW
+        # 금색 탄환 이미지
+        sprite = self.weapon_sprite
+
+        self.image.paste(
+            sprite,
+            (
+                x - sprite.width // 2,
+                y - sprite.height // 2
+            ),
+            sprite
         )
 
     def draw_item(self, item):
